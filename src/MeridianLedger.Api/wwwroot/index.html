@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meridian Ledger - Dağıtık Takas, Outbox ve Saga Telemetri Konsolu</title>
+  <style>
+    :root { --bg:#090e1a; --panel:#111827; --card:#1b2538; --ink:#e2e8f0; --muted:#94a3b8; --line:#273449; --blue:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --cyan:#06b6d4; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); font-size:12.5px; }
+    header { background:#020617; border-bottom:1px solid var(--line); padding:11px 18px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+    header h1 { margin:0; font-size:15.5px; display:flex; align-items:center; gap:8px; }
+    .tag { font-size:10.5px; padding:2px 8px; border-radius:999px; background:#1d4ed8; color:#fff; }
+    .main { display:grid; grid-template-columns:400px 1fr; gap:12px; padding:12px; }
+    @media (max-width:1120px) { .main { grid-template-columns:1fr; } }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:10px; }
+    .sec { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:700; border-bottom:1px solid var(--line); padding-bottom:4px; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; }
+    @media (max-width:1280px) { .kpis { grid-template-columns:repeat(3,1fr); } }
+    .kpi { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:9px; }
+    .kpi span { display:block; font-size:10.5px; color:var(--muted); }
+    .kpi strong { font-size:17px; }
+    label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--muted); font-weight:600; }
+    input, select { padding:6px 8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:5px; font-size:12px; }
+    button { cursor:pointer; border:1px solid var(--line); background:var(--card); color:var(--ink); padding:6px 10px; border-radius:5px; font-size:11.5px; font-weight:600; }
+    button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+    button.warn { border-color:var(--warn); color:var(--warn); }
+    button.danger { border-color:var(--bad); color:var(--bad); }
+    button.ok { border-color:var(--ok); color:var(--ok); }
+    table { width:100%; border-collapse:collapse; font-size:11.5px; }
+    th, td { border-bottom:1px solid var(--line); padding:6px 5px; text-align:left; vertical-align:top; }
+    th { color:var(--muted); font-size:10.5px; }
+    .mono { font-family:Consolas,monospace; font-size:11px; }
+    .pill { display:inline-block; padding:2px 6px; border-radius:999px; font-size:10.5px; font-weight:700; }
+    .pill.ok { background:rgba(34,197,94,.16); color:var(--ok); }
+    .pill.warn { background:rgba(245,158,11,.16); color:var(--warn); }
+    .pill.bad { background:rgba(239,68,68,.16); color:var(--bad); }
+    .pill.info { background:rgba(59,130,246,.2); color:#60a5fa; }
+    .box { background:#020617; border:1px solid var(--line); border-radius:6px; padding:8px; font-family:Consolas,monospace; font-size:11px; color:#67e8f9; min-height:44px; white-space:pre-wrap; word-break:break-word; max-height:140px; overflow:auto; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Meridian Ledger Dağıtık Takas Konsolu <span class="tag">Double-Entry + Transactional Outbox + Saga + Circuit Breaker</span></h1>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span id="infraTag" class="mono" style="color:var(--muted);">Bağlanıyor...</span>
+    <button class="primary" onclick="refreshAll()">Yenile</button>
+  </div>
+</header>
+<div class="main">
+  <section class="panel">
+    <div class="sec">Yeni Dağıtık Transfer / Takas Başlat</div>
+    <label>Gönderici Hesap
+      <select id="payer">
+        <option value="WALLET-ATLAS">WALLET-ATLAS (Atlas Lojistik)</option>
+        <option value="WALLET-MARMARA">WALLET-MARMARA (Marmara Sanayi)</option>
+        <option value="WALLET-EGE">WALLET-EGE (Ege Gıda)</option>
+      </select>
+    </label>
+    <label>Alıcı Üye İşyeri
+      <select id="merchant">
+        <option value="MERCHANT-KARTAL">MERCHANT-KARTAL (Kartal Tedarik)</option>
+        <option value="MERCHANT-TEKNOPARK">MERCHANT-TEKNOPARK (Teknopark Bulut)</option>
+      </select>
+    </label>
+    <div class="grid2">
+      <label>Tutar (Kuruş)<input id="amountKurus" type="number" value="150000" /></label>
+      <label>Komisyon (Kuruş)<input id="feeKurus" type="number" value="3000" /></label>
+    </div>
+    <label>Idempotency-Key (Tekrar gönderimde çift çekim yapmaz)<input id="idemKey" /></label>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="primary" onclick="sendTransfer(false)">Transfer Gönder</button>
+      <button onclick="sendTransfer(true)">Yeni Key Üret</button>
+    </div>
+
+    <div class="sec">Yük Testi ve Kaos Enjeksiyonu</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="ok" onclick="runBurst(100, 16, true)">100x Eşzamanlı Burst</button>
+      <button onclick="runBurst(80, 16, false)">80x TokenBucket Test (429)</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="ok" onclick="setChaos('Healthy', true)">Banka: Sağlıklı (Reset)</button>
+      <button class="danger" onclick="setChaos('AlwaysFail', false)">Kaos: Banka Çökük</button>
+      <button class="warn" onclick="setChaos('Flaky50Percent', false)">Kaos: %50 Paket Kaybı</button>
+      <button onclick="replayDlq()">DLQ Replay Et</button>
+    </div>
+
+    <div class="sec">Son İşlem &amp; Yük Ölçüm Çıktısı</div>
+    <div id="actionLog" class="box">Hazır.</div>
+
+    <div class="sec">Çift Taraflı Yevmiye Özeti (Son Kayıtlar)</div>
+    <div style="max-height:220px;overflow:auto;">
+      <table>
+        <thead><tr><th>Yevmiye / Tip</th><th>Korelasyon</th><th>Tutar</th></tr></thead>
+        <tbody id="journalBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="kpis" id="kpis"></div>
+
+    <div class="grid2">
+      <div>
+        <div class="sec">Hesap Bakiyeleri (Integer Kuruş + CAS Versiyon)</div>
+        <table>
+          <thead><tr><th>Hesap</th><th>Bakiye (TL)</th><th>Bloke</th><th>Ver</th></tr></thead>
+          <tbody id="accBody"></tbody>
+        </table>
+      </div>
+      <div>
+        <div class="sec">Transactional Outbox &amp; Dead-Letter Kuyruğu</div>
+        <div style="max-height:245px;overflow:auto;">
+          <table>
+            <thead><tr><th>Seq</th><th>Saga</th><th>Durum</th><th>Deneme</th><th>Hata</th></tr></thead>
+            <tbody id="outboxBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">Dağıtık Saga Yaşam Döngüsü (Reserve -> Outbox -> Bank Settle / Compensate)</div>
+    <div style="max-height:280px;overflow:auto;">
+      <table>
+        <thead><tr><th>Saga ID</th><th>Gönderici -&gt; Alıcı</th><th>Tutar / Komisyon</th><th>Durum</th><th>Hata / Telafi Notu</th></tr></thead>
+        <tbody id="sagaBody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script>
+let jwt = '';
+const fmtTl = k => (Number(k) / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function genKey() { document.getElementById('idemKey').value = 'TX-' + crypto.randomUUID().slice(0, 12).toUpperCase(); }
+genKey();
+
+async function ensureLogin() {
+  if (jwt) return;
+  const r = await fetch('/api/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ Username:'admin', Password:'MeridianLedger!2026' }) });
+  const d = await r.json();
+  jwt = d.Token;
+}
+
+async function authFetch(url, opts={}) {
+  await ensureLogin();
+  const headers = { ...(opts.headers||{}), 'Authorization':'Bearer ' + jwt };
+  return fetch(url, { ...opts, headers });
+}
+
+async function refreshAll() {
+  const data = await fetch('/api/telemetry').then(r => r.json());
+  const t = data.Telemetry;
+  const s = t.Summary;
+
+  document.getElementById('infraTag').textContent = `${s.StorageProvider} | ${s.RateLimiterProvider} | ${s.EventBusProvider}`;
+
+  const invOk = s.ConservationInvariantHolds && s.TotalSystemKurus === 0;
+  const cbClass = t.CircuitState === 'Closed' ? 'ok' : t.CircuitState === 'HalfOpen' ? 'warn' : 'bad';
+
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><span>Tamamlanan / Telafi Saga</span><strong style="color:var(--ok)">${s.CompletedSagas}</strong> / <strong style="color:var(--warn)">${s.CompensatedSagas}</strong></div>
+    <div class="kpi"><span>Outbox Bekleyen / DLQ</span><strong>${s.PendingOutboxCount}</strong> / <strong style="color:${s.DeadLetterCount>0?'var(--bad)':'var(--ink)'}">${s.DeadLetterCount}</strong></div>
+    <div class="kpi"><span>Circuit Breaker / Mod</span><span class="pill ${cbClass}">${t.CircuitState}</span><div class="mono" style="margin-top:4px;">${t.DownstreamMode}</div></div>
+    <div class="kpi"><span>Gecikme p50 / p95 / p99</span><strong class="mono">${t.P50LatencyMs}/${t.P95LatencyMs}/${t.P99LatencyMs} ms</strong></div>
+    <div class="kpi"><span>429 Drop / Idemp Replay</span><strong>${t.RequestsRateLimited} / ${t.IdempotentReplays}</strong></div>
+    <div class="kpi"><span>Sıfır Toplam Denkliği</span><span class="pill ${invOk?'ok':'bad'}">${invOk ? 'DOĞRULANDI (0 TL)' : 'BOZUK'}</span></div>`;
+
+  document.getElementById('accBody').innerHTML = data.Accounts.map(a => `
+    <tr>
+      <td class="mono"><strong>${esc(a.AccountId)}</strong><br/><span style="color:var(--muted)">${esc(a.OwnerName)}</span></td>
+      <td class="mono">${fmtTl(a.BalanceKurus)}</td>
+      <td class="mono">${fmtTl(a.HeldKurus)}</td>
+      <td class="mono">v${a.Version}</td>
+    </tr>`).join('');
+
+  document.getElementById('outboxBody').innerHTML = data.Outbox.map(o => {
+    const cls = o.Status === 'Published' ? 'ok' : o.Status === 'DeadLetter' ? 'bad' : 'warn';
+    return `<tr>
+      <td class="mono">#${o.SequenceId}</td>
+      <td class="mono">${esc(o.AggregateId)}</td>
+      <td><span class="pill ${cls}">${o.Status}</span></td>
+      <td class="mono">${o.AttemptCount}</td>
+      <td><small style="color:var(--muted)">${esc(o.LastError || '-')}</small></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('sagaBody').innerHTML = data.Sagas.map(g => {
+    const cls = g.Status === 'Completed' ? 'ok' : g.Status === 'Compensated' ? 'warn' : g.Status === 'DeadLettered' ? 'bad' : 'info';
+    return `<tr>
+      <td class="mono"><strong>${esc(g.SagaId)}</strong><br/><small style="color:var(--muted)">${esc(g.IdempotencyKey)}</small></td>
+      <td class="mono">${esc(g.PayerAccountId)} -&gt; ${esc(g.MerchantAccountId)}</td>
+      <td class="mono">${fmtTl(g.AmountKurus)} TL (fee ${fmtTl(g.FeeKurus)})</td>
+      <td><span class="pill ${cls}">${g.Status}</span></td>
+      <td><small style="color:var(--muted)">${esc(g.LastError || '-')}</small></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('journalBody').innerHTML = data.Journals.map(j => {
+    const sum = j.Lines.reduce((acc, l) => acc + l.DebitKurus, 0);
+    return `<tr>
+      <td class="mono"><strong>${esc(j.EntryId)}</strong><br/><span style="color:var(--muted)">${esc(j.EntryType)}</span></td>
+      <td class="mono">${esc(j.CorrelationId)}</td>
+      <td class="mono">${j.Lines.length} satır<br/><strong>${fmtTl(sum)} TL</strong></td>
+    </tr>`;
+  }).join('');
+}
+
+async function sendTransfer(rotateKey) {
+  if (rotateKey) genKey();
+  const payload = {
+    PayerAccountId: document.getElementById('payer').value,
+    MerchantAccountId: document.getElementById('merchant').value,
+    AmountKurus: +document.getElementById('amountKurus').value,
+    FeeKurus: +document.getElementById('feeKurus').value
+  };
+  const r = await authFetch('/api/settlements', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Idempotency-Key': document.getElementById('idemKey').value },
+    body: JSON.stringify(payload)
+  });
+  const txt = await r.text();
+  document.getElementById('actionLog').textContent = `HTTP ${r.status} | Replay=${r.headers.get('X-Idempotency-Replay') || '-'}\n${txt}`;
+  setTimeout(refreshAll, 180);
+}
+
+async function runBurst(count, concurrency, ignoreRl) {
+  const r = await authFetch('/api/admin/burst', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ Count: count, Concurrency: concurrency, AmountKurus: 1500, IgnoreRateLimiter: ignoreRl })
+  });
+  const d = await r.json();
+  document.getElementById('actionLog').textContent = `Burst Sonucu:\n${JSON.stringify(d, null, 2)}`;
+  setTimeout(refreshAll, 250);
+}
+
+async function setChaos(mode, resetCb) {
+  const r = await authFetch('/api/admin/chaos/mode', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ Mode: mode, ResetCircuitBreaker: resetCb })
+  });
+  document.getElementById('actionLog').textContent = `Kaos Modu:\n${await r.text()}`;
+  await refreshAll();
+}
+
+async function replayDlq() {
+  const r = await authFetch('/api/admin/dlq/replay', { method:'POST' });
+  document.getElementById('actionLog').textContent = `DLQ Replay:\n${await r.text()}`;
+  setTimeout(refreshAll, 200);
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+refreshAll().catch(e => { document.getElementById('actionLog').textContent = e.message; });
+setInterval(() => refreshAll().catch(()=>{}), 2000);
+</script>
+</body>
+</html>

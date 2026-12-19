@@ -1,0 +1,60 @@
+name: build-and-test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows-sqlite:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore MeridianLedger.sln
+      - name: Build
+        run: dotnet build MeridianLedger.sln --configuration Release --no-restore
+      - name: Test SQLite and HTTP API
+        run: dotnet test MeridianLedger.sln --configuration Release --no-build --filter "Category!=PostgresRedis" --verbosity normal
+
+  linux-postgres-redis:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: meridian_ledger
+          POSTGRES_USER: meridian
+          POSTGRES_PASSWORD: MeridianCi!2026
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U meridian -d meridian_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore & Build
+        run: |
+          dotnet restore MeridianLedger.sln
+          dotnet build MeridianLedger.sln --configuration Release --no-restore
+      - name: Run Unit + Real Postgres + Real Redis Tests
+        env:
+          MERIDIAN_TEST_PG: "Host=127.0.0.1;Port=5432;Database=meridian_ledger;Username=meridian;Password=MeridianCi!2026;"
+          MERIDIAN_TEST_REDIS: "127.0.0.1:6379"
+        run: dotnet test MeridianLedger.sln --configuration Release --no-build --verbosity normal

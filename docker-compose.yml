@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: meridian_ledger
+      POSTGRES_USER: meridian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-MeridianPg!2026}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meridian -d meridian_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  meridian-api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MERIDIAN_PG_CONN: "Host=postgres;Port=5432;Database=meridian_ledger;Username=meridian;Password=${POSTGRES_PASSWORD:-MeridianPg!2026};"
+      MERIDIAN_REDIS_CONN: "redis:6379"
+      MERIDIAN_LEDGER_JWT_KEY: "meridian-docker-ledger-signing-key-2026"
+    ports:
+      - "5155:8080"
+
+  meridian-relay:
+    build: .
+    entrypoint: ["dotnet", "/app/relay/MeridianLedger.Relay.dll"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MERIDIAN_PG_CONN: "Host=postgres;Port=5432;Database=meridian_ledger;Username=meridian;Password=${POSTGRES_PASSWORD:-MeridianPg!2026};"
+      MERIDIAN_REDIS_CONN: "redis:6379"

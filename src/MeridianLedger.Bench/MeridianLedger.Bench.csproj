@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MeridianLedger.Core\MeridianLedger.Core.csproj" />
+    <ProjectReference Include="..\MeridianLedger.Infrastructure\MeridianLedger.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
